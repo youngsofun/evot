@@ -209,3 +209,105 @@ fn interactive_with_sandbox_orders_mode_before_runtime_state() {
     });
     assert_eq!(names(&sections), vec!["language", "sandbox"]);
 }
+
+use std::sync::Mutex;
+
+fn env_lock() -> &'static Mutex<()> {
+    static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[test]
+fn global_context_loads_from_home_evotai_evot_md() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let tmp = tempfile::TempDir::new().expect("failed to create temp dir");
+    let evotai_dir = tmp.path().join(".evotai");
+    std::fs::create_dir_all(&evotai_dir).expect("failed to create .evotai");
+    std::fs::write(evotai_dir.join("EVOT.md"), "# Global\nAlways use tabs.")
+        .expect("failed to write global EVOT.md");
+
+    let original_home = std::env::var("HOME").ok();
+    unsafe { std::env::set_var("HOME", tmp.path()) };
+
+    let project_dir = tempfile::TempDir::new().expect("failed to create project dir");
+    let prompt =
+        SystemPrompt::with_tool_set_for_model(&project_dir.path().to_string_lossy(), &[], "")
+            .with_global_context()
+            .build();
+
+    if let Some(h) = original_home {
+        unsafe { std::env::set_var("HOME", h) };
+    }
+
+    assert!(
+        prompt.contains("Global Instructions"),
+        "missing global header: {prompt}"
+    );
+    assert!(
+        prompt.contains("Always use tabs"),
+        "missing global content: {prompt}"
+    );
+}
+
+#[test]
+fn global_context_skipped_when_file_missing() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let tmp = tempfile::TempDir::new().expect("failed to create temp dir");
+
+    let original_home = std::env::var("HOME").ok();
+    unsafe { std::env::set_var("HOME", tmp.path()) };
+
+    let project_dir = tempfile::TempDir::new().expect("failed to create project dir");
+    let prompt =
+        SystemPrompt::with_tool_set_for_model(&project_dir.path().to_string_lossy(), &[], "")
+            .with_global_context()
+            .build();
+
+    if let Some(h) = original_home {
+        unsafe { std::env::set_var("HOME", h) };
+    }
+
+    assert!(
+        !prompt.contains("Global Instructions"),
+        "should not have global section: {prompt}"
+    );
+}
+
+#[test]
+fn global_context_appears_before_project_context() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let tmp = tempfile::TempDir::new().expect("failed to create temp dir");
+    let evotai_dir = tmp.path().join(".evotai");
+    std::fs::create_dir_all(&evotai_dir).expect("failed to create .evotai");
+    std::fs::write(evotai_dir.join("EVOT.md"), "global stuff")
+        .expect("failed to write global EVOT.md");
+
+    let original_home = std::env::var("HOME").ok();
+    unsafe { std::env::set_var("HOME", tmp.path()) };
+
+    let project_dir = tempfile::TempDir::new().expect("failed to create project dir");
+    std::fs::write(project_dir.path().join("EVOT.md"), "project stuff")
+        .expect("failed to write project EVOT.md");
+
+    let prompt =
+        SystemPrompt::with_tool_set_for_model(&project_dir.path().to_string_lossy(), &[], "")
+            .with_global_context()
+            .with_project_context()
+            .build();
+
+    if let Some(h) = original_home {
+        unsafe { std::env::set_var("HOME", h) };
+    }
+
+    let global_pos = prompt.find("Global Instructions").expect("missing global");
+    let project_pos = prompt
+        .find("Project Instructions")
+        .expect("missing project");
+    assert!(
+        global_pos < project_pos,
+        "global should appear before project: global@{global_pos} project@{project_pos}"
+    );
+}

@@ -82,6 +82,7 @@ impl SystemPrompt {
             .with_environment_static()
             .with_output_format()
             .with_output_efficiency()
+            .with_global_context()
             .with_project_context()
             .with_dynamic_boundary()
             .with_today_date()
@@ -234,6 +235,28 @@ impl SystemPrompt {
             name: "date",
             text: format!("Current date: {today}"),
         });
+        self
+    }
+
+    /// Load and append global user instructions from `~/.evotai/EVOT.md`.
+    /// This is the user-level equivalent of project `EVOT.md` — it applies
+    /// across all projects, similar to `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`.
+    pub fn with_global_context(mut self) -> Self {
+        let path = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .ok()
+            .map(|h| Path::new(&h).join(".evotai").join("EVOT.md"));
+        if let Some(path) = path {
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                let content = content.trim();
+                if !content.is_empty() {
+                    self.sections.push(Section {
+                        name: "global_instructions",
+                        text: format!("# Global Instructions\n\n{content}"),
+                    });
+                }
+            }
+        }
         self
     }
 

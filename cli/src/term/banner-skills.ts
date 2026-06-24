@@ -1,6 +1,7 @@
 /**
  * Discover loaded resources for banner display:
  * - User-installed skills
+ * - Global instructions file (~/.evotai/EVOT.md)
  * - Project context files (EVOT.md, CLAUDE.md, AGENTS.md)
  */
 
@@ -14,6 +15,7 @@ const SKILLS_DIRS = [
 ]
 
 const PROJECT_CONTEXT_FILES = ['EVOT.md', 'CLAUDE.md', 'AGENTS.md']
+const GLOBAL_INSTRUCTIONS_FILE = join(homedir(), '.evotai', 'EVOT.md')
 
 /**
  * Return sorted list of user-installed skill names.
@@ -39,7 +41,17 @@ export function getSkillNames(): string[] {
 
 /**
  * Return list of project context files that exist in the given cwd.
+ * Also includes the global ~/.evotai/EVOT.md if present.
  */
 export function getContextFiles(cwd: string): string[] {
-  return PROJECT_CONTEXT_FILES.filter(name => existsSync(join(cwd, name)))
+  const files: string[] = []
+  if (existsSync(GLOBAL_INSTRUCTIONS_FILE)) {
+    files.push('~/.evotai/EVOT.md')
+  }
+  for (const name of PROJECT_CONTEXT_FILES) {
+    if (existsSync(join(cwd, name))) {
+      files.push(name)
+    }
+  }
+  return files
 }
